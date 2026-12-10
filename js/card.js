@@ -1,10 +1,12 @@
-// Картка хімічного елемента. Малюється на canvas, тож PNG = те, що на екрані.
+// Картка хімічного елемента — пам'ятка дитини. Малюється на canvas, тож PNG = те, що на екрані.
+// Два макети: 'tall' (телефон, 1000 од. завширшки) і 'wide' (планшет/ноутбук, 1600 од.).
 import { hexToRgb, rgba } from './fx.js';
 
-export const CARD_W = 1000;
+export const CARD_W = { tall: 1000, wide: 1600 };
 const SANS = '"IBM Plex Sans", system-ui, sans-serif';
 const MONO = '"IBM Plex Mono", ui-monospace, monospace';
 const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji"';
+const R = 52; // радіус кутів
 
 function seeded(str) {
   let h = 1779033703 ^ str.length;
@@ -14,7 +16,6 @@ function seeded(str) {
     return ((h ^= h >>> 16) >>> 0) / 4294967296;
   };
 }
-
 function wrap(ctx, text, maxW) {
   const words = String(text).split(/\s+/).filter(Boolean);
   const lines = [];
@@ -26,7 +27,12 @@ function wrap(ctx, text, maxW) {
   if (line) lines.push(line);
   return lines.length ? lines : [''];
 }
-
+function oneLine(ctx, text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let t = text;
+  while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+  return t.trimEnd() + '…';
+}
 function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -36,14 +42,12 @@ function rr(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
 }
-
 function stripeGradient(ctx, x0, x1, stops) {
   const gr = ctx.createLinearGradient(x0, 0, x1, 0);
   const total = stops.reduce((s, g) => s + g.value, 0) || 1;
   let acc = 0;
   stops.forEach((g, i) => {
-    const mid = (acc + g.value / 2) / total;
-    gr.addColorStop(Math.min(1, Math.max(0, mid)), g.color);
+    gr.addColorStop(Math.min(1, Math.max(0, (acc + g.value / 2) / total)), g.color);
     if (i === 0) gr.addColorStop(0, g.color);
     if (i === stops.length - 1) gr.addColorStop(1, g.color);
     acc += g.value;
@@ -51,196 +55,200 @@ function stripeGradient(ctx, x0, x1, stops) {
   return gr;
 }
 
-/*
- d = { symbol, name, number, groups:[{color,value,name}], top:{color,name}, formula,
-       reacts:[], catalysts:[], bubbles:[], sensor, labels:{...}, footer }
- Повертає висоту картки (у логічних одиницях ширини 1000).
-*/
-export function drawCard(ctx, d, draw = true) {
-  const W = CARD_W, P = 66;
+/* ---------- блоки (кожен повертає нову y; при draw=false лише міряє) ---------- */
+function label(ctx, text, color, x, y, draw) {
+  if (draw) { ctx.font = `600 25px ${MONO}`; ctx.fillStyle = color; ctx.textAlign = 'left'; ctx.fillText(text, x, y + 25); }
+  return y + 40;
+}
+function para(ctx, lines, font, color, lh, x, y, draw) {
+  ctx.font = font;
+  if (draw) { ctx.fillStyle = color; ctx.textAlign = 'left'; lines.forEach((l, i) => ctx.fillText(l, x, y + lh * 0.74 + i * lh)); }
+  return y + lines.length * lh;
+}
+function sep(ctx, x, y, w, draw) {
+  if (draw) { ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y + 14); ctx.lineTo(x + w, y + 14); ctx.stroke(); }
+  return y + 30;
+}
+
+function sections(ctx, d, x, y, w, draw) {
   const L = d.labels;
-  const rnd = seeded(d.name + d.symbol);
-  const topC = d.top.color;
-  const groups = d.groups.filter((g) => g.value > 0);
-  const stops = groups.length ? groups : [{ color: '#2B4BF2', value: 1 }, { color: '#14998F', value: 1 }];
-
-  // ---- спершу рахуємо розкладку ----
-  const ops = [];
-  let y = P;
-  const headY = y; y += 96;
-  const symY = y; y += 300;
-  ctx.font = `700 64px ${SANS}`;
-  const nameLines = wrap(ctx, d.name, W - P * 2).slice(0, 2);
-  const nameY = y; y += nameLines.length * 74 + 4;
-  const kickY = y; y += 52;
-  const stripeY = y; y += 26 + 44;
-
-  ctx.font = `600 34px ${MONO}`;
-  const fLines = wrap(ctx, d.formula, W - P * 2 - 64);
-  const formY = y; const formH = 46 + 30 + fLines.length * 46 + 30; y += formH + 40;
-
-  const props = [
-    { label: L.reacts, items: d.reacts, color: topC },
-    { label: L.catalysts, items: d.catalysts, color: '#FFC629' },
-    { label: L.bubbles, items: d.bubbles, color: '#9EE3FF' },
-    { label: L.sensor, items: [d.sensor], color: '#FF7EB6', big: true },
-  ];
-  ctx.font = `400 34px ${SANS}`;
-  for (const p of props) {
-    const lines = [];
-    const list = p.items.length ? p.items : [L.none];
-    if (p.big) lines.push(...wrap(ctx, list.join(', '), W - P * 2));
-    else if (p.label === L.reacts) list.forEach((it) => lines.push(...wrap(ctx, '• ' + it, W - P * 2)));
-    else lines.push(...wrap(ctx, list.join(' · '), W - P * 2));
-    p.lines = lines; p.y = y;
-    y += 34 + 10 + lines.length * (p.big ? 50 : 46) + 30;
+  const body = `400 33px ${SANS}, ${EMOJI}`;
+  // 1. Мої тригери
+  y = label(ctx, L.triggers, d.top.color, x, y, draw);
+  ctx.font = body;
+  const trig = d.reacts.flatMap((t) => wrap(ctx, '• ' + t, w));
+  y = para(ctx, trig, body, '#F2F5FF', 44, x, y, draw);
+  y = sep(ctx, x, y, w, draw);
+  // 2. Мене підсилює
+  y = label(ctx, L.boost, '#FFC629', x, y, draw);
+  ctx.font = body;
+  y = para(ctx, wrap(ctx, d.catalysts.length ? d.catalysts.join(' · ') : L.none, w), body, '#F2F5FF', 44, x, y, draw);
+  y = sep(ctx, x, y, w, draw);
+  // 3. Мій перший сигнал
+  y = label(ctx, L.signal, '#9EE3FF', x, y, draw);
+  y = para(ctx, [d.sensor], `700 40px ${SANS}, ${EMOJI}`, '#FFFFFF', 52, x, y, draw);
+  if (d.bubbles.length) {
+    const f = `400 30px ${SANS}`;
+    ctx.font = f;
+    y = para(ctx, wrap(ctx, d.bubbles.join(' · '), w), f, 'rgba(225,232,255,0.82)', 40, x, y + 4, draw);
   }
-  ctx.font = `500 32px ${SANS}`;
-  const footLines = wrap(ctx, d.footer, W - P * 2 - 70);
-  const footY = y + 6; const footH = footLines.length * 44 + 52; y = footY + footH + P;
-  const H = Math.round(y);
-  if (!draw) return H;
+  y += 26;
+  // 4. Що мені допоможе — головний блок, світліше тло
+  const pad = 28;
+  const tf = `500 33px ${SANS}, ${EMOJI}`;
+  ctx.font = tf;
+  const tips = d.tips.map((t) => wrap(ctx, t, w - pad * 2 - 46));
+  const boxH = pad + 40 + tips.reduce((s, l) => s + l.length * 44 + 14, 0) + pad - 14;
+  if (draw) {
+    rr(ctx, x - 6, y, w + 12, boxH, 26);
+    const g = ctx.createLinearGradient(0, y, 0, y + boxH);
+    g.addColorStop(0, 'rgba(160,255,240,0.20)'); g.addColorStop(1, 'rgba(160,200,255,0.12)');
+    ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = 'rgba(124,255,240,0.65)'; ctx.lineWidth = 2.5; ctx.stroke();
+  }
+  let ty = label(ctx, L.help, '#7CFFF0', x + pad - 6, y + pad - 4, draw);
+  tips.forEach((lines, i) => {
+    if (draw) {
+      ctx.beginPath(); ctx.arc(x + pad + 12, ty + 22, 19, 0, Math.PI * 2);
+      ctx.fillStyle = '#7CFFF0'; ctx.fill();
+      ctx.font = `700 24px ${MONO}`; ctx.fillStyle = '#0E1440'; ctx.textAlign = 'center';
+      ctx.fillText(String(i + 1), x + pad + 12, ty + 31);
+    }
+    ty = para(ctx, lines, tf, '#FFFFFF', 44, x + pad + 46, ty, draw) + 14;
+  });
+  return y + boxH + 28;
+}
 
-  // ---- малюємо ----
-  ctx.save();
-  rr(ctx, 0, 0, W, H, 56);
+function phrase(ctx, d, x, y, w, draw) {
+  const f = `700 32px ${SANS}`;
+  ctx.font = f;
+  const lines = wrap(ctx, d.phrase, w - 60);
+  const h = 30 + 36 + lines.length * 44 + 26;
+  if (draw) {
+    rr(ctx, x, y, w, h, 26);
+    ctx.fillStyle = '#FFC629'; ctx.fill();
+    ctx.font = `600 23px ${MONO}`; ctx.fillStyle = 'rgba(20,26,74,0.7)'; ctx.textAlign = 'left';
+    ctx.fillText(d.labels.phraseLabel, x + 30, y + 30 + 22);
+  }
+  para(ctx, lines, f, '#141A4A', 44, x + 30, y + 30 + 36, draw);
+  return y + h;
+}
+
+// «Шапка»: номер, група, символ, назва, формула-рядок, смуга. Повертає нову y.
+function header(ctx, d, x, y, w, sym, draw) {
+  const L = d.labels;
+  const stops = d.stops;
+  if (draw) {
+    ctx.textAlign = 'left'; ctx.fillStyle = '#FFFFFF'; ctx.font = `700 70px ${MONO}`;
+    ctx.fillText(String(d.number), x, y + 60);
+    ctx.textAlign = 'right'; ctx.font = `600 23px ${MONO}`; ctx.fillStyle = '#FFC629';
+    ctx.fillText(L.group, x + w, y + 22);
+    ctx.font = `700 32px ${SANS}`; ctx.fillStyle = d.top.color;
+    ctx.fillText(oneLine(ctx, d.top.name, w * 0.62), x + w, y + 60);
+  }
+  y += 78;
+  const size = d.symbol.length > 1 ? sym * 0.9 : sym;
+  if (draw) {
+    ctx.textAlign = 'center';
+    ctx.font = `700 ${size}px ${SANS}`;
+    const sg = ctx.createLinearGradient(x + w / 2 - size * 0.8, y, x + w / 2 + size * 0.8, y + size);
+    sg.addColorStop(0, '#FFFFFF'); sg.addColorStop(0.55, stops[0].color); sg.addColorStop(1, (stops[1] || stops[0]).color);
+    ctx.shadowColor = d.top.color; ctx.shadowBlur = 50;
+    ctx.fillStyle = sg; ctx.fillText(d.symbol, x + w / 2, y + size * 0.86);
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.strokeText(d.symbol, x + w / 2, y + size * 0.86);
+  }
+  y += size * 0.98;
+  ctx.font = `700 58px ${SANS}`;
+  const nameLines = wrap(ctx, d.name, w).slice(0, 2);
+  if (draw) { ctx.fillStyle = '#FFFFFF'; ctx.textAlign = 'center'; nameLines.forEach((l, i) => ctx.fillText(l, x + w / 2, y + 50 + i * 66)); }
+  y += nameLines.length * 66 + 6;
+  // формула — маленький декоративний рядок
+  ctx.font = `500 23px ${MONO}, ${EMOJI}`;
+  const f = oneLine(ctx, d.formula, w);
+  if (draw) { ctx.fillStyle = 'rgba(200,215,255,0.62)'; ctx.textAlign = 'center'; ctx.fillText(f, x + w / 2, y + 26); }
+  y += 46;
+  if (draw) { rr(ctx, x, y, w, 14, 7); ctx.fillStyle = stripeGradient(ctx, x, x + w, stops); ctx.fill(); }
+  return y + 14 + 36;
+}
+
+function background(ctx, d, W, H) {
+  const rnd = seeded(d.name + d.symbol);
+  rr(ctx, 0, 0, W, H, R);
   const bg = ctx.createLinearGradient(0, 0, W * 0.4, H);
   bg.addColorStop(0, '#1F2C8A'); bg.addColorStop(0.5, '#141C5C'); bg.addColorStop(1, '#0B1036');
   ctx.fillStyle = bg; ctx.fill();
-  ctx.save();
-  ctx.clip();
-  // кольорове сяйво найсильнішої групи
-  const tc = hexToRgb(topC);
-  const halo = ctx.createRadialGradient(W / 2, symY + 150, 10, W / 2, symY + 150, 560);
-  halo.addColorStop(0, rgba(tc, 0.42)); halo.addColorStop(1, rgba(tc, 0));
+  ctx.save(); ctx.clip();
+  const tc = hexToRgb(d.top.color);
+  const halo = ctx.createRadialGradient(W * d.haloX, 300, 10, W * d.haloX, 300, 520);
+  halo.addColorStop(0, rgba(tc, 0.38)); halo.addColorStop(1, rgba(tc, 0));
   ctx.fillStyle = halo; ctx.fillRect(0, 0, W, H);
-  // голографічна «гравіровка»: сітка й діагоналі
-  ctx.strokeStyle = 'rgba(190,210,255,0.06)'; ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(190,210,255,0.05)'; ctx.lineWidth = 1.5;
   for (let x = 0; x <= W; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
-  for (let yy = 0; yy <= H; yy += 50) { ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(W, yy); ctx.stroke(); }
-  ctx.strokeStyle = 'rgba(255,255,255,0.035)'; ctx.lineWidth = 7;
-  for (let x = -H; x < W; x += 34) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + H, H); ctx.stroke(); }
-  // зірочки
-  for (let i = 0; i < 70; i++) {
-    const sx = rnd() * W, sy = rnd() * H, s = rnd() * 2.6 + 0.6;
-    ctx.fillStyle = `rgba(255,255,255,${0.15 + rnd() * 0.5})`;
-    ctx.beginPath(); ctx.arc(sx, sy, s, 0, Math.PI * 2); ctx.fill();
+  for (let y = 0; y <= H; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  for (let i = 0; i < 50; i++) {
+    ctx.fillStyle = `rgba(255,255,255,${0.12 + rnd() * 0.35})`;
+    ctx.beginPath(); ctx.arc(rnd() * W, rnd() * H, rnd() * 2.2 + 0.6, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
-  // рамка з кольорів груп
-  rr(ctx, 6, 6, W - 12, H - 12, 52);
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = stripeGradient(ctx, 0, W, stops);
-  ctx.stroke();
-  rr(ctx, 24, 24, W - 48, H - 48, 40);
-  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.stroke();
+  rr(ctx, 5, 5, W - 10, H - 10, R - 4);
+  ctx.lineWidth = 7; ctx.strokeStyle = stripeGradient(ctx, 0, W, d.stops); ctx.stroke();
+}
 
-  // шапка: номер + мітка
-  ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = `700 78px ${MONO}`;
-  ctx.fillText(String(d.number), P, headY + 66);
-  ctx.textAlign = 'right';
-  ctx.font = `600 24px ${MONO}`;
-  ctx.fillStyle = '#FFC629';
-  ctx.fillText(L.group.toUpperCase(), W - P, headY + 26);
-  ctx.font = `700 34px ${SANS}`;
-  ctx.fillStyle = topC;
-  ctx.fillText(d.top.name, W - P, headY + 66);
-
-  // символ
-  ctx.textAlign = 'center';
-  const symSize = d.symbol.length > 1 ? 270 : 300;
-  ctx.font = `700 ${symSize}px ${SANS}`;
-  const sg = ctx.createLinearGradient(W / 2 - 220, symY, W / 2 + 220, symY + 280);
-  sg.addColorStop(0, '#FFFFFF');
-  sg.addColorStop(0.55, stops[0].color);
-  sg.addColorStop(1, (stops[1] || stops[0]).color);
-  ctx.shadowColor = topC; ctx.shadowBlur = 60;
-  ctx.fillStyle = sg;
-  ctx.fillText(d.symbol, W / 2, symY + 258);
-  ctx.shadowBlur = 0;
-  ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-  ctx.strokeText(d.symbol, W / 2, symY + 258);
-
-  // назва
-  ctx.font = `700 64px ${SANS}`;
-  ctx.fillStyle = '#FFFFFF';
-  nameLines.forEach((l, i) => ctx.fillText(l, W / 2, nameY + 56 + i * 74));
-  ctx.font = `500 23px ${MONO}`;
-  ctx.fillStyle = 'rgba(220,230,255,0.62)';
-  ctx.fillText(L.kicker, W / 2, kickY + 28);
-
-  // кольорова смуга
-  rr(ctx, P, stripeY, W - P * 2, 26, 13);
-  ctx.fillStyle = stripeGradient(ctx, P, W - P, stops);
-  ctx.fill();
-
-  // формула
-  ctx.textAlign = 'left';
-  rr(ctx, P, formY, W - P * 2, formH, 26);
-  ctx.fillStyle = 'rgba(5,9,40,0.55)'; ctx.fill();
-  ctx.strokeStyle = 'rgba(255,198,41,0.45)'; ctx.lineWidth = 2; ctx.stroke();
-  ctx.font = `600 25px ${MONO}`; ctx.fillStyle = '#FFC629';
-  ctx.fillText(L.formula, P + 32, formY + 44);
-  ctx.font = `600 34px ${MONO}, ${EMOJI}`; ctx.fillStyle = '#FFFFFF';
-  fLines.forEach((l, i) => ctx.fillText(l, P + 32, formY + 46 + 30 + 34 + i * 46));
-
-  // властивості
-  for (const p of props) {
-    ctx.font = `600 25px ${MONO}`; ctx.fillStyle = p.color;
-    ctx.fillText(p.label, P, p.y + 26);
-    ctx.font = p.big ? `700 42px ${SANS}` : `400 34px ${SANS}, ${EMOJI}`;
-    ctx.fillStyle = '#F2F5FF';
-    const lh = p.big ? 50 : 46;
-    p.lines.forEach((l, i) => ctx.fillText(l, P, p.y + 44 + 30 + i * lh));
-    const ly = p.y + 44 + p.lines.length * lh + 18;
-    ctx.strokeStyle = 'rgba(255,255,255,0.09)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(P, ly); ctx.lineTo(W - P, ly); ctx.stroke();
-  }
-
-  // підказка внизу
-  rr(ctx, P, footY, W - P * 2, footH, 24);
-  ctx.fillStyle = 'rgba(255,198,41,0.14)'; ctx.fill();
-  ctx.strokeStyle = 'rgba(255,198,41,0.7)'; ctx.lineWidth = 2; ctx.stroke();
-  ctx.font = `500 32px ${SANS}`; ctx.fillStyle = '#FFE7A3';
-  footLines.forEach((l, i) => ctx.fillText(l, P + 35, footY + 26 + 32 + i * 44));
-
+/*
+ d = { symbol, name, number, groups, top:{color,name}, formula, reacts[], catalysts[], bubbles[],
+       sensor, tips[3], phrase, labels{} }
+*/
+export function drawCard(ctx, d0, layout = 'tall', draw = true) {
+  const groups = d0.groups.filter((g) => g.value > 0);
+  const d = { ...d0, stops: groups.length ? groups : [{ color: '#2B4BF2', value: 1 }, { color: '#14998F', value: 1 }] };
+  const W = CARD_W[layout];
+  const P = 60;
+  const measure = (dr) => {
+    if (layout === 'tall') {
+      let y = header(ctx, d, P, P - 6, W - P * 2, 230, dr);
+      y = sections(ctx, d, P, y, W - P * 2, dr);
+      y = phrase(ctx, d, P, y, W - P * 2, dr);
+      return y + P;
+    }
+    const LW = 520, gap = 56, RX = P + LW + gap, RW = W - RX - P;
+    let ly = header(ctx, d, P, P - 6, LW, 220, dr);
+    ly = phrase(ctx, d, P, ly + 4, LW, dr);
+    if (dr) { ctx.strokeStyle = 'rgba(255,255,255,0.1)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(P + LW + gap / 2, P); ctx.lineTo(P + LW + gap / 2, d.H - P); ctx.stroke(); }
+    const ry = sections(ctx, d, RX, P, RW, dr) - 28;
+    return Math.max(ly, ry) + P;
+  };
+  d.haloX = layout === 'tall' ? 0.5 : 0.2;
+  const H = Math.round(measure(false));
+  d.H = H;
+  if (!draw) return H;
+  ctx.save();
+  background(ctx, d, W, H);
+  measure(true);
   ctx.restore();
   return H;
 }
 
-// PNG високої якості: картка на тлі «нічної лабораторії» зі світінням.
-export async function cardToBlob(d) {
-  const scale = 2, pad = 90;
-  const m = document.createElement('canvas').getContext('2d');
-  const H = drawCard(m, d, false);
+// PNG: картка на тлі «нічної лабораторії» зі світінням.
+export async function cardToBlob(d, layout = 'tall') {
+  const scale = 2, pad = 80;
+  const W = CARD_W[layout];
+  const H = drawCard(document.createElement('canvas').getContext('2d'), d, layout, false);
   const c = document.createElement('canvas');
-  c.width = (CARD_W + pad * 2) * scale;
-  c.height = (H + pad * 2) * scale;
+  c.width = (W + pad * 2) * scale; c.height = (H + pad * 2) * scale;
   const ctx = c.getContext('2d');
   ctx.scale(scale, scale);
   const bg = ctx.createLinearGradient(0, 0, 0, H + pad * 2);
   bg.addColorStop(0, '#0E1440'); bg.addColorStop(1, '#1A2470');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, CARD_W + pad * 2, H + pad * 2);
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W + pad * 2, H + pad * 2);
   ctx.strokeStyle = 'rgba(160,185,255,0.08)'; ctx.lineWidth = 1;
-  for (let x = 0; x < CARD_W + pad * 2; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H + pad * 2); ctx.stroke(); }
-  for (let y = 0; y < H + pad * 2; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CARD_W + pad * 2, y); ctx.stroke(); }
+  for (let x = 0; x < W + pad * 2; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H + pad * 2); ctx.stroke(); }
+  for (let y = 0; y < H + pad * 2; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W + pad * 2, y); ctx.stroke(); }
   const tc = hexToRgb(d.top.color);
-  const halo = ctx.createRadialGradient(pad + CARD_W / 2, pad + H / 2, 100, pad + CARD_W / 2, pad + H / 2, Math.max(CARD_W, H) * 0.75);
-  halo.addColorStop(0, rgba(tc, 0.35)); halo.addColorStop(1, rgba(tc, 0));
-  ctx.fillStyle = halo; ctx.fillRect(0, 0, CARD_W + pad * 2, H + pad * 2);
+  const halo = ctx.createRadialGradient(pad + W / 2, pad + H / 2, 100, pad + W / 2, pad + H / 2, Math.max(W, H) * 0.7);
+  halo.addColorStop(0, rgba(tc, 0.3)); halo.addColorStop(1, rgba(tc, 0));
+  ctx.fillStyle = halo; ctx.fillRect(0, 0, W + pad * 2, H + pad * 2);
   ctx.translate(pad, pad);
-  drawCard(ctx, d, true);
-  // статичний райдужний відблиск, як на екрані
-  ctx.save();
-  rr(ctx, 0, 0, CARD_W, H, 56); ctx.clip();
-  ctx.globalCompositeOperation = 'screen';
-  const holo = ctx.createLinearGradient(0, 0, CARD_W, H);
-  [['rgba(255,0,170,0)', 0.2], ['rgba(255,60,200,0.16)', 0.34], ['rgba(0,255,230,0.16)', 0.44], ['rgba(255,240,80,0.14)', 0.54], ['rgba(120,120,255,0)', 0.68]]
-    .forEach(([col, s]) => holo.addColorStop(s, col));
-  ctx.fillStyle = holo; ctx.fillRect(0, 0, CARD_W, H);
-  ctx.restore();
+  drawCard(ctx, d, layout, true);
   return new Promise((res) => c.toBlob(res, 'image/png'));
 }

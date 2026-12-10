@@ -448,26 +448,85 @@ SCREENS.result1 = () => {
 };
 
 /* ===== Бонус «Прихований реагент» ===== */
+const BONUS_COLORS = ['#FF5FA2', '#FF9A3C', '#9B7BFF', '#7FB2FF'];
 SCREENS.bonus = () => {
   const u = U.bonus, b = D.bonus;
-  const el = mount(h(`<section class="screen">
-    <div class="head"><span class="pill">${u.pill}</span><h1>${b.title}</h1><p class="lead">${u.lead}</p></div>
-    <div class="bonus-scene glass"><span class="tag">🔍 СЦЕНА</span>${esc(b.scene)}</div>
-    <div class="bcards">${b.options.map((o, i) => `<button class="bcard" data-i="${i}">
-      <div class="face front">${esc(o)}</div>
-      <div class="face back"><b>ПРИХОВАНИЙ РЕАГЕНТ</b>${esc(b.reveal)}</div></button>`).join('')}</div>
-    <div class="actions ${S.bonus == null ? 'hidden' : ''}" id="acts"><button class="btn primary big" id="next">${u.button}</button></div>
+  const [f1, f2] = b.frames;
+  const el = mount(h(`<section class="screen bonus">
+    <div class="head"><span class="pill">${u.pill}</span><h1>${esc(b.title)}</h1><p class="lead">${esc(b.intro)}</p></div>
+    <div class="frames">
+      <div class="frame glass"><span class="f-tag">1 · ${esc(f1.tag)}</span><span class="f-em">${f1.emoji}</span><b>${esc(f1.text)}</b></div>
+      <div class="frame-arrow" aria-hidden="true">→</div>
+      <div class="frame glass boom"><span class="f-tag">2 · ${esc(f2.tag)}</span><span class="f-em">${f2.emoji}</span><b>${esc(f2.text)}</b></div>
+    </div>
+    <div class="before-label">${esc(b.before)}</div>
+    <div class="bcards">${b.options.map((o, i) => `<button class="bcard" data-i="${i}" style="--c:${BONUS_COLORS[i]}">${esc(o)}</button>`).join('')}</div>
+    <div class="bpanel glass hidden" id="panel">
+      <div class="bp-anim"><canvas></canvas></div>
+      <div class="bp-text">
+        <h2>🧪 ${esc(b.panelTitle)}</h2>
+        <p>${esc(b.panelText)}</p>
+        <p class="bp-tip">💡 ${esc(b.tip)}</p>
+      </div>
+    </div>
+    <div class="actions hidden" id="acts"><button class="btn primary big" id="next">${u.button}</button></div>
   </section>`));
-  const wrap = $('.bcards', el);
+  const panel = $('#panel', el);
+  const v = new Vessel($('canvas', panel), { shape: 'flask', level: 0.15, overflow: true, ambient: 0.6, padTop: 0.22 });
+  v.setMix('#7FB2FF', 0.3); v.cur = { ...v.target };
+  let anim = null;
+
+  v.over = (ctx, g, w) => {
+    if (!anim) return;
+    const sy = v.surfaceBase(g);
+    const drop = (t0, t1, color, text) => {
+      if (anim.t < t0 || anim.t > t1) return;
+      const k = ease((anim.t - t0) / (t1 - t0));
+      const y = lerp(10, sy - 6, k * k);
+      drawGlow(ctx, color, g.cx, y, 30, 0.9);
+      ctx.beginPath(); ctx.arc(g.cx, y, 9, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.font = '700 13px "IBM Plex Sans", sans-serif';
+      const tw = ctx.measureText(text).width;
+      const lx = Math.min(g.cx + 18, w - tw - 14);
+      ctx.fillStyle = 'rgba(5,9,40,.78)';
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(lx - 6, y - 11, tw + 12, 22, 11) : ctx.rect(lx - 6, y - 11, tw + 12, 22); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, lx, y);
+    };
+    drop(0, 0.8, anim.color, anim.text);
+    drop(1.9, 2.6, '#FFC629', b.lateDrop);
+  };
+
   const choose = (i, silent) => {
     S.bonus = i; save();
-    wrap.classList.add('chosen');
-    $$('.bcard', el).forEach((c) => c.classList.toggle('flipped', +c.dataset.i === i));
+    $$('.bcard', el).forEach((c) => { c.classList.toggle('sel', +c.dataset.i === i); c.setAttribute('aria-pressed', String(+c.dataset.i === i)); });
+    el.querySelector('.bcards').classList.add('chosen');
+    panel.classList.remove('hidden');
     $('#acts', el).classList.remove('hidden');
-    if (!silent) { Sound.play('ding'); $('#acts', el).classList.add('pulse-in'); }
+    v.level = 0.15; v.heat = 0; v.bubbles.length = 0; v.drips.length = 0;
+    v.setMix('#7FB2FF', 0.3); v.cur = { ...v.target };
+    anim = { t: 0, color: BONUS_COLORS[i], text: b.options[i].replace(/^…\s*/, ''), hit1: false, hit2: false, target: 0.15 };
+    if (!silent) {
+      Sound.play('click');
+      panel.classList.remove('pulse-in'); void panel.offsetWidth; panel.classList.add('pulse-in');
+      later(() => panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 80);
+    }
   };
+  $$('.bcard', el).forEach((c) => on(c, 'click', () => choose(+c.dataset.i)));
   if (S.bonus != null) choose(S.bonus, true);
-  $$('.bcard', el).forEach((c) => on(c, 'click', () => { if (S.bonus == null || +c.dataset.i !== S.bonus) choose(+c.dataset.i); }));
+
+  tick((dt) => {
+    if (anim) {
+      anim.t += dt;
+      if (!anim.hit1 && anim.t >= 0.8) { anim.hit1 = true; anim.target = 0.82; v.splashIt(1.4); v.setMix(anim.color, 0.85); Sound.play('blub'); }
+      if (!anim.hit2 && anim.t >= 2.6) { anim.hit2 = true; anim.target = 1.0; v.splashIt(2); Sound.play('hiss'); }
+      v.level += (anim.target - v.level) * (1 - Math.exp(-dt * 3));
+      const want = anim.hit2 ? (anim.t < 5.5 ? 1 : 0.8) : anim.hit1 ? 0.35 : 0;
+      v.heat += (want - v.heat) * (1 - Math.exp(-dt * 3));
+    }
+    v.tick(dt);
+  });
   on($('#next', el), 'click', () => go('stop1'));
 };
 
@@ -489,119 +548,147 @@ function stopScreen(next) {
 SCREENS.stop1 = () => stopScreen('exp2a');
 SCREENS.stop2 = () => stopScreen('exp3a');
 
-/* ===== 2А. Симулятор стану ===== */
+/* ===== 2А. Гонка двох колб ===== */
+const BOIL_T = [null, 7, 5.5, 4, 2.5, 1.8, 1.2]; // скільки секунд до кипіння при N увімкнених каталізаторах
+const fmtSec = (t) => (Number.isInteger(t) ? String(t) : t.toFixed(1).replace('.', ','));
 SCREENS.exp2a = () => {
-  const u = U.exp2a;
-  const X = S.exp2;
-  const sliders = D.catalysts.filter((c) => c.slider);
-  const el = mount(h(`<section class="screen">
+  const u = U.exp2a, R = D.exp2, X = S.exp2;
+  X.toggles = X.toggles || {};
+  const toggles = D.catalysts.filter((c) => c.slider);
+  const KEYS = ['morning', 'evening'];
+  const el = mount(h(`<section class="screen race-screen">
     <div class="head"><span class="pill">${u.pill}</span><h1>${u.title}</h1><p class="lead">${u.lead}</p></div>
-    <div class="sim">
-      <div class="sim-stage glass">
-        <div class="reagent-label">${esc(D.exp2.reagent)}</div>
-        <div class="sim-canvas"><canvas></canvas>
-          <div class="readouts"><div class="temp">20°C</div><div class="watch"><small>СЕКУНДОМІР</small><span>0.0 с</span></div></div>
-        </div>
-        <p class="sim-summary" id="summary"></p>
-      </div>
-      <div class="console glass">
-        <div class="console-title"><span>${u.console}</span><span id="pct">0%</span></div>
-        <div class="faders">${sliders.map((c) => `<div class="fader" data-id="${c.id}" tabindex="0" role="slider" aria-label="${c.name}" aria-valuemin="0" aria-valuemax="100">
-          <div class="f-emoji">${c.emoji}</div><div class="f-track"><div class="f-fill"></div><div class="f-knob"></div></div><div class="f-name">${c.name}</div></div>`).join('')}</div>
-        <button class="btn primary big" id="run">${u.run}</button>
-        <div class="runs" id="runs"></div>
-      </div>
-    </div>
-    <div class="actions"><button class="btn big" id="next">${u.next}</button></div>
+    <p class="race-task">${esc(R.task)}</p>
+    <div class="reagent-label glass">${esc(R.reagent)}</div>
+    <div class="race">${KEYS.map((k) => `<div class="racer glass ${k}" data-k="${k}">
+      <div class="r-timer" aria-live="polite"></div>
+      <div class="r-canvas"><canvas></canvas></div>
+      <div class="r-name">${esc(R[k].name)}</div>
+      <div class="r-sub">${esc(R[k].sub)}</div>
+      <div class="r-icons">${R[k].icons.map((i) => `<span>${i}<b>${R[k].mark}</b></span>`).join('')}</div>
+      ${k === 'evening' ? `<div class="r-toggles hidden">${toggles.map((c) => `<button class="tgl" data-id="${c.id}" aria-pressed="false"><span>${c.emoji}</span><small>${esc(c.name)}</small></button>`).join('')}</div>
+      <div class="r-result hidden"></div>` : ''}
+    </div>`).join('')}</div>
+    <div class="actions"><button class="btn primary big" id="spark">${u.spark}</button></div>
+    <div class="conclusion hidden" id="concl">${R.conclusion}</div>
+    <div class="actions"><button class="btn hidden" id="try">${u.try}</button><button class="btn big" id="next" ${X.raced ? '' : 'disabled'}>${u.next}</button></div>
   </section>`));
-  const v = new Vessel($('canvas', el), { shape: 'flask', burner: true, level: 0.5, marks: true, ambient: 0.6 });
-  const REAG = '#4FA3FF';
-  v.setMix(REAG, 0.45); v.cur = { ...v.target };
-  const tempEl = $('.temp', el), watchEl = $('.watch span', el), runBtn = $('#run', el), runsEl = $('#runs', el), summary = $('#summary', el);
-  const stage = $('.sim-canvas', el);
+  let mine = false;
+  const racers = KEYS.map((k) => {
+    const box = $(`.racer[data-k=${k}]`, el);
+    const v = new Vessel($('canvas', box), { shape: 'flask', burner: true, level: 0.5, overflow: true, ambient: 0.4, padTop: 0.16 });
+    v.setMix('#4FA3FF', 0.45); v.cur = { ...v.target };
+    return { k, box, v, timer: $('.r-timer', box), T: null, boiled: false };
+  });
+  const [mor, eve] = racers;
+  let race = null; // { t, end }
+  const onCount = () => toggles.filter((c) => X.toggles[c.id]).length;
+  const name = (r) => (r === eve && mine ? R.mine : R[r.k].name);
 
-  const avg = () => sliders.reduce((a, c) => a + (X.sliders[c.id] || 0), 0) / sliders.length;
-  function setFader(f, val) {
-    val = clamp(val, 0, 1);
-    X.sliders[f.dataset.id] = Math.round(val * 100) / 100;
-    $('.f-knob', f).style.bottom = `calc(12px + (100% - 24px) * ${val})`;
-    $('.f-fill', f).style.height = `calc((100% - 24px) * ${val} + 8px)`;
-    f.setAttribute('aria-valuenow', Math.round(val * 100));
-    $('#pct', el).textContent = Math.round(avg() * 100) + '%';
-    saveSoon();
+  function setTimer(r, text, cls) {
+    r.timer.textContent = `${name(r)}: ${text}`;
+    r.timer.className = 'r-timer ' + (cls || '');
   }
-  $$('.fader', el).forEach((f) => {
-    setFader(f, X.sliders[f.dataset.id] || 0);
-    const track = $('.f-track', f);
-    let drag = false, lastClick = 0;
-    const fromY = (e) => { const r = track.getBoundingClientRect(); return 1 - (e.clientY - r.top - 12) / (r.height - 24); };
-    on(f, 'pointerdown', (e) => { drag = true; try { f.setPointerCapture(e.pointerId); } catch (_) { /* */ } setFader(f, fromY(e)); e.preventDefault(); });
-    on(f, 'pointermove', (e) => {
-      if (!drag) return;
-      setFader(f, fromY(e));
-      const now = performance.now(); if (now - lastClick > 70) { lastClick = now; Sound.play('click'); }
-    });
-    const stop = () => { drag = false; };
-    on(f, 'pointerup', stop); on(f, 'pointercancel', stop);
-    on(f, 'keydown', (e) => {
-      const d = { ArrowUp: 0.1, ArrowRight: 0.1, ArrowDown: -0.1, ArrowLeft: -0.1 }[e.key];
-      if (d) { e.preventDefault(); setFader(f, (X.sliders[f.dataset.id] || 0) + d); }
-    });
+  function resultLine() {
+    const res = $('.r-result', eve.box);
+    res.textContent = `${R.onOf.replace('{n}', onCount())} → ${eve.boiled ? R.boiledIn.replace('{t}', fmtSec(eve.T)) : R.notBoiled}`;
+  }
+  racers.forEach((r) => setTimer(r, R.waiting));
+
+  // іскра падає в обидві колби
+  racers.forEach((r) => {
+    r.v.over = (ctx, g) => {
+      if (!race || race.t > 0.5) return;
+      const k = race.t / 0.5;
+      const y = lerp(0, r.v.surfaceBase(g), k * k);
+      ctx.globalCompositeOperation = 'lighter';
+      drawGlow(ctx, '#FFD84D', g.cx, y, 26, 1);
+      drawGlow(ctx, '#FFFFFF', g.cx, y, 9, 1);
+      ctx.globalCompositeOperation = 'source-over';
+    };
   });
 
-  let run = null, lastT = null, msg = null;
-  function renderRuns() {
-    runsEl.innerHTML = X.runs.slice(-6).map((r, i, a) => `<span class="run-chip">#${X.runs.length - a.length + i + 1} · стан ${r.s}% → <b>${r.T.toFixed(1)} с</b></span>`).join('');
-    if (X.runs.length === 1) { summary.textContent = u.try; summary.style.color = 'var(--muted)'; }
-    else if (X.runs.length > 1) { summary.textContent = D.exp2.summary; summary.style.color = ''; summary.classList.add('pulse-in'); }
-  }
-  renderRuns();
-  on(runBtn, 'click', () => {
-    if (run) return;
-    const s = avg();
-    run = { t: 0, s, T: 8 - 6 * s, peak: 0.8 + 0.2 * s, flame: 0.35 + 1.0 * s, boiled: false };
-    v.heat = 0; v.bubbles.length = 0;
-    msg?.remove(); msg = null;
-    runBtn.disabled = true; runBtn.textContent = u.running;
-    const sr = $('.sim-stage', el).getBoundingClientRect();
-    if (sr.top < 60 || sr.bottom > window.innerHeight) $('.sim-stage', el).scrollIntoView({ behavior: 'smooth', block: 'start' });
-    $$('.fader', el).forEach((f) => f.setAttribute('aria-disabled', 'true'));
+  on($('#spark', el), 'click', () => {
+    if (race) return;
+    mor.T = null;
+    eve.T = mine ? BOIL_T[onCount()] : 2;
+    const end = 0.5 + Math.max(4.5, (eve.T || 0) + 2.2);
+    race = { t: 0, end, hit: false };
+    racers.forEach((r) => {
+      r.boiled = false; r.v.heat = 0; r.v.flame = 0; r.v.bubbles.length = 0; r.v.drips.length = 0;
+      r.v.setMix('#4FA3FF', 0.45); setTimer(r, u.running);
+    });
+    $('.r-result', eve.box).classList.add('hidden');
+    $('#spark', el).disabled = true;
     Sound.play('whoosh');
   });
 
+  function finish() {
+    race = null;
+    racers.forEach((r) => { if (!r.boiled) setTimer(r, R.notBoiled, 'cold'); });
+    $('#spark', el).disabled = false;
+    $('#spark', el).textContent = u.again;
+    if (!X.raced) { X.raced = true; save(); }
+    const c = $('#concl', el);
+    if (c.classList.contains('hidden')) { c.classList.remove('hidden'); c.classList.add('pulse-in'); Sound.play('ding'); }
+    $('#try', el).classList.toggle('hidden', mine);
+    $('#next', el).disabled = false;
+    if (mine) { resultLine(); $('.r-result', eve.box).classList.remove('hidden'); }
+  }
+
+  on($('#try', el), 'click', () => {
+    mine = true;
+    $('#try', el).classList.add('hidden');
+    eve.box.classList.add('mine');
+    $('.r-name', eve.box).textContent = R.mine;
+    $('.r-sub', eve.box).textContent = R.mineSub;
+    $('.r-icons', eve.box).classList.add('hidden');
+    $('.r-toggles', eve.box).classList.remove('hidden');
+    setTimer(eve, R.waiting);
+    Sound.play('click');
+    eve.box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+  $$('.tgl', el).forEach((b) => {
+    const paint = () => b.setAttribute('aria-pressed', String(!!X.toggles[b.dataset.id]));
+    paint();
+    on(b, 'click', () => { X.toggles[b.dataset.id] = !X.toggles[b.dataset.id]; save(); paint(); Sound.play('click'); });
+  });
+  if (X.raced) { $('#concl', el).classList.remove('hidden'); $('#try', el).classList.remove('hidden'); }
+
   tick((dt) => {
-    let heat = v.heat;
-    if (run) {
-      run.t += dt;
-      if (run.t < run.T) heat = 0.72 * Math.pow(run.t / run.T, 1.5);
-      else {
-        heat = 0.72 + (run.peak - 0.72) * Math.min(1, (run.t - run.T) / 1.2);
-        if (!run.boiled) {
-          run.boiled = true; lastT = run.T;
-          X.runs.push({ T: +run.T.toFixed(1), s: Math.round(run.s * 100) });
-          save(); renderRuns();
-          msg = h(`<div class="boil-msg">${u.boilAfter} ${run.T.toFixed(1)} с</div>`);
-          stage.append(msg);
-          Sound.play('hiss'); v.splashIt(1.2);
+    if (race) {
+      race.t += dt;
+      if (!race.hit && race.t >= 0.5) {
+        race.hit = true;
+        racers.forEach((r) => { const g = r.v._g; if (g) r.v.burst(g.cx, r.v.surfaceBase(g), '#FFD84D', 16, 0.8); r.v.splashIt(1); });
+        Sound.play('clink');
+      }
+      const t = Math.max(0, race.t - 0.5);
+      for (const r of racers) {
+        if (!race.hit) continue;
+        if (r.T) {
+          r.v.flame = r === eve && mine ? 0.3 + 0.15 * onCount() : 1.15;
+          if (t < r.T) r.v.heat = 0.72 * Math.pow(t / r.T, 1.4);
+          else {
+            r.v.heat = 0.72 + 0.28 * Math.min(1, (t - r.T) / 0.8);
+            if (!r.boiled) { r.boiled = true; setTimer(r, R.boiledIn.replace('{t}', fmtSec(r.T)), 'hot'); Sound.play('hiss'); }
+          }
+        } else {
+          r.v.flame = r === eve && mine ? 0.3 : 0.35;
+          r.v.heat = 0.3 * ease(t / 3);
         }
+        if (!r.boiled) setTimer(r, R.heating.replace('{t}', fmtSec(+t.toFixed(1))));
+        r.v.setMix('#4FA3FF', clamp(0.45 + r.v.heat * 0.8, 0, 1));
       }
-      v.flame = run.flame;
-      v.overflow = run.s > 0.55;
-      if (run.t > run.T + 3.4) {
-        run = null;
-        runBtn.disabled = false; runBtn.textContent = u.run;
-      }
+      if (race.t >= race.end) finish();
     } else {
-      heat = Math.max(0, heat - dt * 0.12);
-      v.flame = avg() * 0.3;
+      for (const r of racers) {
+        if (r.boiled) r.v.heat += (0.8 - r.v.heat) * (1 - Math.exp(-dt));
+        r.v.flame *= Math.exp(-dt * 0.5);
+      }
     }
-    v.heat = heat;
-    v.setMix(REAG, clamp(0.45 + heat * 0.8, 0, 1));
-    v.tick(dt);
-    Sound.boil(dt, heat);
-    tempEl.textContent = Math.round(20 + 80 * Math.min(1, heat / 0.72)) + '°C';
-    const shown = run ? (run.boiled ? run.T : run.t) : (lastT ?? 0);
-    watchEl.textContent = shown.toFixed(1) + ' с';
+    racers.forEach((r) => r.v.tick(dt));
+    Sound.boil(dt, Math.max(mor.v.heat, eve.v.heat));
   });
   on($('#next', el), 'click', () => go('exp2b'));
 };
@@ -1153,17 +1240,23 @@ function cardData() {
   const parts = [ranked[0] ? ranked[0].s.short : 'СПОКІЙ', ...cats.slice(0, 2).map((x) => x.short + '⚡')];
   const formula = `${parts.join(' + ')} → ${bubble ? bubble.text.toUpperCase() : 'ПЕРШІ БУЛЬБАШКИ'} 🫧`;
   const k = D.kinds[earliest];
+  const T = D.tips;
+  const tips = [
+    tops.length ? T.groups[tops[0]] : T.groups.none,
+    cats.length ? T.catalysts[cats[0].id] : T.catalysts.none,
+    T.sensors[earliest],
+  ];
   return {
     symbol: S.element.symbol || '?',
     name: S.element.name || '…',
     number: atomicNumber(),
-    groups, top, formula,
+    groups, top, formula, tips,
     reacts: ranked.length ? ranked.slice(0, 3).map((x) => `${x.s.emoji} ${x.s.text}`) : [c.calm],
     catalysts: cats.map((x) => `${x.emoji} ${x.name}`),
     bubbles: bubs.map((x) => x.text),
     sensor: `${k.emoji} ${k.name}`,
-    footer: c.footer,
-    labels: { reacts: c.reacts, catalysts: c.catalysts, bubbles: c.bubbles, sensor: c.sensor, formula: c.formula, group: c.group, kicker: c.kicker, none: c.none },
+    phrase: c.phrase,
+    labels: { triggers: c.triggers, boost: c.boost, signal: c.signal, help: c.help, phraseLabel: c.phraseLabel, group: c.group, none: c.none },
   };
 }
 
@@ -1194,96 +1287,106 @@ SCREENS.card = () => {
   const wasSynth = justSynth;
   justSynth = false;
   const stage = $('#stage', el), c3d = $('#c3d', el), cv = $('.cardcv', el), pcv = $('.card-particles', el);
-  cv.style.setProperty('--glow', rgba(hexToRgb(d.top.color), 0.55));
+  cv.style.setProperty('--glow', rgba(hexToRgb(d.top.color), 0.5));
   const mctx = document.createElement('canvas').getContext('2d');
-  let H = drawCard(mctx, d, false);
+  const heights = {};
+  const measureAll = () => { heights.tall = drawCard(mctx, d, 'tall', false); heights.wide = drawCard(mctx, d, 'wide', false); };
+  measureAll();
   let lastKey = '';
+  let layout = 'tall';
 
+  // обираємо макет і розмір так, щоб текст був якомога більшим і картка вміщалася без прокрутки
   function paint() {
     const present = document.body.classList.contains('present');
-    const availW = Math.min(stage.clientWidth, window.innerWidth) - (present ? 24 : 8);
-    const availH = window.innerHeight - (present ? 40 : 250);
-    const narrow = window.innerWidth < 640 && !present; // телефон: картка на всю ширину, сторінка прокручується
-    const byH = narrow ? Infinity : Math.max(400, (availH * CARD_W) / H);
-    const cw = Math.max(240, Math.floor(Math.min(availW, byH, present ? 1000 : 480)));
-    const key = cw + ':' + FX.dpr + ':' + present;
+    const narrow = window.innerWidth < 640 && !present; // телефон: вертикальна картка на всю ширину, прокрутка
+    const availW = (present ? window.innerWidth : stage.clientWidth) - 16;
+    const top = present ? 16 : stage.getBoundingClientRect().top + app.scrollTop;
+    const actionsH = present ? 0 : $('.card-actions', el).offsetHeight + 20;
+    const availH = window.innerHeight - top - actionsH - 16;
+    let best = null;
+    for (const lay of narrow ? ['tall'] : ['tall', 'wide']) {
+      const W = CARD_W[lay], H = heights[lay];
+      let s = narrow ? availW / W : Math.min(availW / W, availH / H);
+      if (!present) s = Math.min(s, (lay === 'tall' ? 520 : 1180) / W);
+      if (!best || s > best.s) best = { lay, s, W, H };
+    }
+    const cw = Math.max(240, Math.floor(best.W * best.s));
+    const key = `${best.lay}:${cw}:${FX.dpr}`;
     if (key === lastKey) return;
     lastKey = key;
-    const dpr = Math.min(3, (window.devicePixelRatio || 1) * 1.25);
-    const ch = Math.round((cw * H) / CARD_W);
+    layout = best.lay;
+    const dpr = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+    const ch = Math.round((cw * best.H) / best.W);
     cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
     cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
-    el.style.setProperty('--cw', cw + 'px');
+    el.style.setProperty('--cr', ((52 / best.W) * cw).toFixed(1) + 'px');
     const ctx = cv.getContext('2d');
-    ctx.setTransform((cw * dpr) / CARD_W, 0, 0, (cw * dpr) / CARD_W, 0, 0);
-    drawCard(ctx, d, true);
+    ctx.setTransform((cw * dpr) / best.W, 0, 0, (cw * dpr) / best.W, 0, 0);
+    drawCard(ctx, d, best.lay, true);
   }
   Promise.all([
     document.fonts?.load('700 100px "IBM Plex Sans"'), document.fonts?.load('400 30px "IBM Plex Sans"'),
-    document.fonts?.load('600 30px "IBM Plex Mono"'), document.fonts?.load('700 30px "IBM Plex Mono"'),
-  ].filter(Boolean)).catch(() => {}).then(() => { H = drawCard(mctx, d, false); lastKey = ''; paint(); });
+    document.fonts?.load('500 30px "IBM Plex Sans"'), document.fonts?.load('600 30px "IBM Plex Mono"'),
+    document.fonts?.load('700 30px "IBM Plex Mono"'),
+  ].filter(Boolean)).catch(() => {}).then(() => { measureAll(); lastKey = ''; paint(); });
   paint();
   on(window, 'resize', () => { lastKey = ''; paint(); });
 
-  // ---- голографічний нахил ----
-  let tx = 0, ty = 0, rx = 0, ry = 0, lastInput = -10, now = 0, ptrDown = false;
+  // ---- голографічний нахил: максимум 6°, лише поки рухається курсор/палець; у спокої картка рівна ----
+  const MAX = 6;
+  let tx = 0, ty = 0, rx = 0, ry = 0, lastMove = -10, now = 0, ptrDown = false, flat = true;
   const fromPointer = (e) => {
     const r = c3d.getBoundingClientRect();
-    const px = clamp((e.clientX - r.left) / r.width, -0.2, 1.2), py = clamp((e.clientY - r.top) / r.height, -0.2, 1.2);
-    ty = (px - 0.5) * 30; tx = -(py - 0.5) * 30; lastInput = now;
+    const px = clamp((e.clientX - r.left) / r.width, 0, 1), py = clamp((e.clientY - r.top) / r.height, 0, 1);
+    ty = (px - 0.5) * 2 * MAX; tx = -(py - 0.5) * 2 * MAX; lastMove = now;
   };
   on(stage, 'pointermove', (e) => { if (e.pointerType === 'mouse' || ptrDown) fromPointer(e); });
   on(stage, 'pointerdown', (e) => { ptrDown = true; fromPointer(e); });
   on(window, 'pointerup', () => { ptrDown = false; });
-  const onOrient = (e) => {
-    if (e.gamma == null) return;
-    ty = clamp(e.gamma, -35, 35) * 0.6;
-    tx = -clamp(e.beta - 45, -35, 35) * 0.6;
-    lastInput = now;
-  };
-  if (isTouch && typeof DeviceOrientationEvent !== 'undefined') {
-    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-      const b = h(`<button class="btn small">${u.tilt}</button>`);
-      $('.card-actions', el).prepend(b);
-      b.onclick = () => DeviceOrientationEvent.requestPermission().then((st) => { if (st === 'granted') on(window, 'deviceorientation', onOrient); b.remove(); }).catch(() => b.remove());
-    } else on(window, 'deviceorientation', onOrient);
-  }
+  on(stage, 'pointerleave', () => { lastMove = -10; });
 
   // ---- частинки довкола картки ----
   const pctx = pcv.getContext('2d');
   const cols = d.groups.filter((g) => g.value > 0).map((g) => g.color);
   if (!cols.length) cols.push('#2EE6C9', '#9B7BFF');
   cols.push('#FFC629', '#FFFFFF');
-  const parts = Array.from({ length: FX.low ? 26 : 70 }, (_, i) => ({
-    a: rand(0, Math.PI * 2), rk: rand(0.75, 1.25), sp: rand(0.08, 0.25) * (Math.random() < 0.5 ? -1 : 1),
-    y: rand(-0.55, 0.55), s: rand(3, 9), c: cols[i % cols.length], tw: rand(0, 6),
+  const parts = Array.from({ length: FX.low ? 22 : 56 }, (_, i) => ({
+    a: rand(0, Math.PI * 2), rk: rand(0.85, 1.2), sp: rand(0.06, 0.2) * (Math.random() < 0.5 ? -1 : 1),
+    y: rand(-0.5, 0.5), s: rand(3, 8), c: cols[i % cols.length], tw: rand(0, 6),
   }));
   let born = wasSynth ? 0 : 2;
 
   tick((dt) => {
     now += dt; born += dt;
-    if (now - lastInput > 2.5) { ty = Math.sin(now * 0.7) * 9; tx = Math.cos(now * 0.55) * 6; }
-    rx += (tx - rx) * (1 - Math.exp(-dt * 6));
-    ry += (ty - ry) * (1 - Math.exp(-dt * 6));
-    c3d.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
-    c3d.style.setProperty('--hx', (50 + ry * 2.4).toFixed(1) + '%');
-    c3d.style.setProperty('--hy', (50 - rx * 2.4).toFixed(1) + '%');
-    c3d.style.setProperty('--gx', (50 + ry * 3).toFixed(1) + '%');
-    c3d.style.setProperty('--gy', (35 - rx * 3).toFixed(1) + '%');
+    if (now - lastMove > 0.5) { tx = 0; ty = 0; }
+    rx += (tx - rx) * (1 - Math.exp(-dt * 8));
+    ry += (ty - ry) * (1 - Math.exp(-dt * 8));
+    const mag = Math.hypot(rx, ry) / MAX;
+    if (mag < 0.01) {
+      if (!flat) { flat = true; c3d.style.transform = ''; c3d.style.setProperty('--ho', '0'); }
+    } else {
+      flat = false;
+      c3d.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+      c3d.style.setProperty('--hx', (50 + ry * 6).toFixed(1) + '%');
+      c3d.style.setProperty('--hy', (50 - rx * 6).toFixed(1) + '%');
+      c3d.style.setProperty('--gx', (50 + ry * 7).toFixed(1) + '%');
+      c3d.style.setProperty('--gy', (35 - rx * 7).toFixed(1) + '%');
+      c3d.style.setProperty('--ho', Math.min(1, mag).toFixed(2));
+    }
 
     const { w, h: hh, dpr } = fit(pcv);
     pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     pctx.clearRect(0, 0, w, hh);
     const cr = cv.getBoundingClientRect(), sr = pcv.getBoundingClientRect();
     const cx = cr.left - sr.left + cr.width / 2, cy = cr.top - sr.top + cr.height / 2;
-    const R = Math.max(cr.width, 200) * 0.72;
+    const RX = Math.max(cr.width, 200) * 0.6, RY = cr.height * 0.55;
     const grow = wasSynth ? ease(born / 1.6) : 1;
     pctx.globalCompositeOperation = 'lighter';
     for (const p of parts) {
       p.a += p.sp * dt;
-      const x = cx + Math.cos(p.a) * R * p.rk * grow * (wasSynth ? lerp(2.5, 1, grow) : 1);
-      const y = cy + p.y * cr.height * 0.9 * grow + Math.sin(p.a) * 30;
-      drawGlow(pctx, p.c, x, y, p.s * 2.2, 0.35 + 0.3 * Math.sin(now * 2 + p.tw));
+      const x = cx + Math.cos(p.a) * RX * p.rk * grow * (wasSynth ? lerp(2.5, 1, grow) : 1);
+      const y = cy + p.y * RY * 1.6 * grow + Math.sin(p.a) * 24;
+      drawGlow(pctx, p.c, x, y, p.s * 2.2, 0.3 + 0.25 * Math.sin(now * 2 + p.tw));
     }
     pctx.globalCompositeOperation = 'source-over';
     paint();
@@ -1295,7 +1398,7 @@ SCREENS.card = () => {
     const btn = $('#save', el);
     btn.disabled = true;
     try {
-      const blob = await cardToBlob(d);
+      const blob = await cardToBlob(d, layout);
       const fname = (S.element.name || 'element').replace(/[\\/:*?"<>|]+/g, '').trim() + '.png';
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1315,10 +1418,11 @@ SCREENS.card = () => {
     lastKey = ''; paint();
   });
   on(document, 'fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('present')) exitPresent(); lastKey = ''; });
-  on(document, 'keydown', (e) => { if (e.key === 'Escape') exitPresent(); });
+  on(document, 'keydown', (e) => { if (e.key === 'Escape') { exitPresent(); lastKey = ''; } });
   on($('#again', el), 'click', askRestart);
   cleanups.push(exitPresent);
 };
+
 
 /* ---------- старт ---------- */
 async function init() {

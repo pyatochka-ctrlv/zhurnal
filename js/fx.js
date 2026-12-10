@@ -378,7 +378,8 @@ export class Vessel {
     // світіння за посудиною
     if (this.glow > 0) {
       const lvl = this.layers ? 1 : Math.max(0.3, this.level);
-      drawGlow(ctx, hex, g.cx, g.midY, g.half * 2.6 + 30, (0.12 + this.heat * 0.55) * this.glow * col.a * lvl);
+      const gr = Math.min(g.half * 2.6 + 30, g.cx, w - g.cx, g.midY, h - g.midY); // не обрізати світіння краєм полотна
+      drawGlow(ctx, hex, g.cx, g.midY, gr,(0.12 + this.heat * 0.55) * this.glow * col.a * lvl);
     }
 
     // пальник і полум'я
