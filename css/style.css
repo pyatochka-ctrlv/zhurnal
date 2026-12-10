@@ -604,3 +604,12 @@ body.present .card-stage { height: 100vh; height: 100dvh; }
   .stage1 { min-height: 210px; }
   .tubewrap { min-height: 200px; }
 }
+@media (max-height: 520px) and (orientation: landscape) {
+  .exp1 .head .pill { display: none; }
+  .exp1 { gap: 6px; }
+  .shelf { min-height: 42px; }
+  .sample { padding: 10px 14px; }
+  .sample .em { font-size: 30px; }
+  .sample .scene { font-size: 17px; }
+  .stage1, .tubewrap { min-height: 180px; }
+}
