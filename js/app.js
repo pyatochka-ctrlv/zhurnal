@@ -32,7 +32,7 @@ function fresh() {
   return {
     v: 1, screen: 'intro', sound: false,
     exp1: { order: null, idx: 0, levels: {}, custom: [] },
-    bonus: null,
+    unlocked: {},
     exp2: { sliders: {}, runs: [], catalysts: [] },
     exp3: { caught: [], custom: [], order: ['body', 'thoughts', 'actions'] },
     element: { name: '', symbol: '', symbolEdited: false, done: false },
@@ -43,7 +43,7 @@ function load() {
     const s = JSON.parse(localStorage.getItem(KEY));
     if (s && s.v === 1) {
       const f = fresh();
-      return { ...f, ...s, exp1: { ...f.exp1, ...s.exp1 }, exp2: { ...f.exp2, ...s.exp2 }, exp3: { ...f.exp3, ...s.exp3 }, element: { ...f.element, ...s.element } };
+      return { ...f, ...s, exp1: { ...f.exp1, ...s.exp1 }, exp2: { ...f.exp2, ...s.exp2 }, exp3: { ...f.exp3, ...s.exp3 }, unlocked: { ...s.unlocked }, element: { ...f.element, ...s.element } };
     }
   } catch (e) { /* пошкоджений запис — починаємо з нуля */ }
   return fresh();
@@ -148,7 +148,7 @@ async function askRestart() {
 
 /* ---------- прогрес-пробірки ---------- */
 const PROG = {
-  intro: [-1, 0], exp1: [0, null], result1: [0, 0.92], bonus: [0, 0.97], stop1: [1, 0],
+  intro: [-1, 0], exp1: [0, null], result1: [0, 0.95], stop1: [1, 0],
   exp2a: [1, 0.35], exp2b: [1, 0.7], stop2: [2, 0], exp3a: [2, 0.35], exp3b: [2, 0.7],
   name: [3, 0.3], synth: [3, 0.7], card: [4, 0],
 };
@@ -444,109 +444,115 @@ SCREENS.result1 = () => {
       x.v.tick(dt);
     }
   });
-  on($('#next', el), 'click', () => go('bonus'));
-};
-
-/* ===== Бонус «Прихований реагент» ===== */
-const BONUS_COLORS = ['#FF5FA2', '#FF9A3C', '#9B7BFF', '#7FB2FF'];
-SCREENS.bonus = () => {
-  const u = U.bonus, b = D.bonus;
-  const [f1, f2] = b.frames;
-  const el = mount(h(`<section class="screen bonus">
-    <div class="head"><span class="pill">${u.pill}</span><h1>${esc(b.title)}</h1><p class="lead">${esc(b.intro)}</p></div>
-    <div class="frames">
-      <div class="frame glass"><span class="f-tag">1 · ${esc(f1.tag)}</span><span class="f-em">${f1.emoji}</span><b>${esc(f1.text)}</b></div>
-      <div class="frame-arrow" aria-hidden="true">→</div>
-      <div class="frame glass boom"><span class="f-tag">2 · ${esc(f2.tag)}</span><span class="f-em">${f2.emoji}</span><b>${esc(f2.text)}</b></div>
-    </div>
-    <div class="before-label">${esc(b.before)}</div>
-    <div class="bcards">${b.options.map((o, i) => `<button class="bcard" data-i="${i}" style="--c:${BONUS_COLORS[i]}">${esc(o)}</button>`).join('')}</div>
-    <div class="bpanel glass hidden" id="panel">
-      <div class="bp-anim"><canvas></canvas></div>
-      <div class="bp-text">
-        <h2>🧪 ${esc(b.panelTitle)}</h2>
-        <p>${esc(b.panelText)}</p>
-        <p class="bp-tip">💡 ${esc(b.tip)}</p>
-      </div>
-    </div>
-    <div class="actions hidden" id="acts"><button class="btn primary big" id="next">${u.button}</button></div>
-  </section>`));
-  const panel = $('#panel', el);
-  const v = new Vessel($('canvas', panel), { shape: 'flask', level: 0.15, overflow: true, ambient: 0.6, padTop: 0.22 });
-  v.setMix('#7FB2FF', 0.3); v.cur = { ...v.target };
-  let anim = null;
-
-  v.over = (ctx, g, w) => {
-    if (!anim) return;
-    const sy = v.surfaceBase(g);
-    const drop = (t0, t1, color, text) => {
-      if (anim.t < t0 || anim.t > t1) return;
-      const k = ease((anim.t - t0) / (t1 - t0));
-      const y = lerp(10, sy - 6, k * k);
-      drawGlow(ctx, color, g.cx, y, 30, 0.9);
-      ctx.beginPath(); ctx.arc(g.cx, y, 9, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.font = '700 13px "IBM Plex Sans", sans-serif';
-      const tw = ctx.measureText(text).width;
-      const lx = Math.min(g.cx + 18, w - tw - 14);
-      ctx.fillStyle = 'rgba(5,9,40,.78)';
-      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(lx - 6, y - 11, tw + 12, 22, 11) : ctx.rect(lx - 6, y - 11, tw + 12, 22); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText(text, lx, y);
-    };
-    drop(0, 0.8, anim.color, anim.text);
-    drop(1.9, 2.6, '#FFC629', b.lateDrop);
-  };
-
-  const choose = (i, silent) => {
-    S.bonus = i; save();
-    $$('.bcard', el).forEach((c) => { c.classList.toggle('sel', +c.dataset.i === i); c.setAttribute('aria-pressed', String(+c.dataset.i === i)); });
-    el.querySelector('.bcards').classList.add('chosen');
-    panel.classList.remove('hidden');
-    $('#acts', el).classList.remove('hidden');
-    v.level = 0.15; v.heat = 0; v.bubbles.length = 0; v.drips.length = 0;
-    v.setMix('#7FB2FF', 0.3); v.cur = { ...v.target };
-    anim = { t: 0, color: BONUS_COLORS[i], text: b.options[i].replace(/^…\s*/, ''), hit1: false, hit2: false, target: 0.15 };
-    if (!silent) {
-      Sound.play('click');
-      panel.classList.remove('pulse-in'); void panel.offsetWidth; panel.classList.add('pulse-in');
-      later(() => panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 80);
-    }
-  };
-  $$('.bcard', el).forEach((c) => on(c, 'click', () => choose(+c.dataset.i)));
-  if (S.bonus != null) choose(S.bonus, true);
-
-  tick((dt) => {
-    if (anim) {
-      anim.t += dt;
-      if (!anim.hit1 && anim.t >= 0.8) { anim.hit1 = true; anim.target = 0.82; v.splashIt(1.4); v.setMix(anim.color, 0.85); Sound.play('blub'); }
-      if (!anim.hit2 && anim.t >= 2.6) { anim.hit2 = true; anim.target = 1.0; v.splashIt(2); Sound.play('hiss'); }
-      v.level += (anim.target - v.level) * (1 - Math.exp(-dt * 3));
-      const want = anim.hit2 ? (anim.t < 5.5 ? 1 : 0.8) : anim.hit1 ? 0.35 : 0;
-      v.heat += (want - v.heat) * (1 - Math.exp(-dt * 3));
-    }
-    v.tick(dt);
-  });
   on($('#next', el), 'click', () => go('stop1'));
 };
 
-/* ===== Стоп-екрани ===== */
-function stopScreen(next) {
+/* ===== Стоп-екрани з пін-кодом ===== */
+const LOCK_FLASK = `<svg class="lockflask" viewBox="0 0 120 130" aria-hidden="true">
+  <path class="lf-liquid" d="M29 80 Q60 73 91 80 L104 106 A10 10 0 0 1 95 120 H25 A10 10 0 0 1 16 106 Z"/>
+  <path class="lf-glass" d="M46 8 H74 V44 L104 106 A10 10 0 0 1 95 120 H25 A10 10 0 0 1 16 106 L46 44 Z"/>
+  <path class="lf-rim" d="M40 8 H80"/>
+  <g class="lf-lock">
+    <path class="lf-shackle" d="M49 66 V56 A11 11 0 0 1 71 56 V66"/>
+    <rect class="lf-body" x="41" y="64" width="38" height="30" rx="7"/>
+    <circle class="lf-hole" cx="60" cy="77" r="4"/><rect class="lf-hole" x="58" y="78" width="4" height="9" rx="2"/>
+  </g>
+</svg>`;
+function stopScreen(next, codeKey) {
   const u = U.stop;
-  const el = mount(h(`<section class="stop" role="alertdialog" aria-label="${u.title}">
+  if (S.unlocked[next]) return go(next); // етап уже відкрито — код не питаємо вдруге
+  const code = String(D.codes[codeKey]);
+  const el = mount(h(`<section class="stop" role="dialog" aria-label="${esc(u.title)}">
     <div class="stop-plate">
-      <div class="lamp" aria-hidden="true"></div>
-      <h1>${u.title}</h1>
-      <p class="stop-text">${u.text}</p>
-      <p class="stop-hint">${u.hint}</p>
-      <button class="btn big dark" id="next">${u.button} →</button>
+      <div class="stop-info">
+        ${LOCK_FLASK}
+        <h1>${esc(u.title)}</h1>
+        <p class="stop-text">${esc(u.text)}</p>
+      </div>
+      <div class="pin" role="group" aria-label="${esc(u.codeLabel)}">
+        <div class="pin-label">${esc(u.codeLabel)}</div>
+        <div class="pin-cells">${[0, 1, 2, 3].map((i) => `<input class="pin-cell" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="${esc(u.digit)} ${i + 1}">`).join('')}</div>
+        <p class="pin-hint" aria-live="polite"></p>
+        <div class="keypad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back'].map((k) => k === ''
+          ? '<span></span>'
+          : `<button class="key" data-k="${k}" ${k === 'back' ? `aria-label="${esc(u.erase)}"` : ''}>${k === 'back' ? '⌫' : k}</button>`).join('')}</div>
+      </div>
     </div>
   </section>`));
+  const plate = $('.stop-plate', el), pin = $('.pin', el), hint = $('.pin-hint', el);
+  const cells = $$('.pin-cell', el);
+  let busy = false;
+  const value = () => cells.map((c) => c.value).join('');
+  const focusCell = (i) => { if (!isTouch) cells[clamp(i, 0, 3)].focus(); };
+
+  function check() {
+    if (busy || value().length < 4) return;
+    value() === code ? success() : fail();
+  }
+  function fail() {
+    busy = true;
+    hint.textContent = u.wrong;
+    pin.classList.remove('shake'); void pin.offsetWidth; pin.classList.add('shake');
+    Sound.play('pff');
+    later(() => { cells.forEach((c) => (c.value = '')); pin.classList.remove('shake'); busy = false; focusCell(0); }, 650);
+  }
+  function success() {
+    busy = true;
+    hint.textContent = '';
+    cells.forEach((c) => c.blur());
+    pin.classList.add('ok');
+    plate.classList.add('unlocked');
+    Sound.play('ding');
+    S.unlocked[next] = true;
+    save();
+    later(() => Sound.play('whoosh'), 700);
+    later(() => go(next), 1500);
+  }
+  function put(d) {
+    if (busy) return;
+    const i = cells.findIndex((c) => !c.value);
+    if (i < 0) return;
+    cells[i].value = d;
+    hint.textContent = '';
+    Sound.play('click');
+    focusCell(i + 1);
+    check();
+  }
+  function erase() {
+    if (busy) return;
+    let i = -1;
+    for (let k = 3; k >= 0; k--) if (cells[k].value) { i = k; break; }
+    if (i < 0) return;
+    cells[i].value = '';
+    focusCell(i);
+  }
+
+  cells.forEach((c, i) => {
+    on(c, 'focus', () => c.select());
+    on(c, 'input', () => {
+      if (busy) { c.value = ''; return; }
+      const digits = c.value.replace(/\D/g, '');
+      if (digits.length > 1) { // вставлено кілька цифр — розкладаємо по клітинках
+        digits.slice(0, 4 - i).split('').forEach((d, k) => (cells[i + k].value = d));
+        focusCell(Math.min(3, i + digits.length));
+      } else {
+        c.value = digits;
+        if (digits) { hint.textContent = ''; if (i < 3) cells[i + 1].focus(); }
+      }
+      check();
+    });
+    on(c, 'keydown', (e) => {
+      if (e.key === 'Backspace' && !c.value && i > 0) { e.preventDefault(); cells[i - 1].value = ''; cells[i - 1].focus(); }
+      else if (e.key === 'ArrowLeft' && i > 0) { e.preventDefault(); cells[i - 1].focus(); }
+      else if (e.key === 'ArrowRight' && i < 3) { e.preventDefault(); cells[i + 1].focus(); }
+    });
+  });
+  $$('.key', el).forEach((b) => on(b, 'click', () => (b.dataset.k === 'back' ? erase() : put(b.dataset.k))));
   Sound.play('siren');
-  on($('#next', el), 'click', () => { Sound.play('click'); go(next); });
+  focusCell(0);
 }
-SCREENS.stop1 = () => stopScreen('exp2a');
-SCREENS.stop2 = () => stopScreen('exp3a');
+SCREENS.stop1 = () => stopScreen('exp2a', 'exp2');
+SCREENS.stop2 = () => stopScreen('exp3a', 'exp3');
 
 /* ===== 2А. Гонка двох колб ===== */
 const BOIL_T = [null, 7, 5.5, 4, 2.5, 1.8, 1.2]; // скільки секунд до кипіння при N увімкнених каталізаторах
@@ -1444,6 +1450,8 @@ async function init() {
   U = D.ui;
   $('#restartBtn').onclick = askRestart;
   buildProgress();
+  if (S.screen === 'bonus') S.screen = 'stop1'; // старий збережений стан: бонус-раунду більше немає
+  delete S.bonus;
   render();
 }
 init();
